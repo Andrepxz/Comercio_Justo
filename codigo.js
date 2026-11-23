@@ -68,6 +68,7 @@ let mapa = null;
 let marcadores = null;
 let mapaSeleccionProducto = null;
 let marcadorSeleccionProducto = null;
+let mapaProductoQR = null;
 let productoActual = null;
 
 function guardarProductos() {
@@ -150,13 +151,6 @@ function crearEnlaceQR(producto) {
   url.hash = "p=" + codificarProducto(producto);
 
   return url.href;
-}
-
-function paginaPublicada() {
-  return window.location.protocol === "https:" &&
-    !["localhost", "127.0.0.1"].includes(
-      window.location.hostname
-    );
 }
 
 function contenidoProducto(producto) {
@@ -353,26 +347,14 @@ function verProducto(id) {
 
     <div class="qr-contenedor">
 
-      <div>
+      <div class="qr-historia">
         <h3>La historia de esta artesanía merece conocerse.</h3>
-
         <p>
           Escanea este código QR para descubrir quién elaboró
           el producto, dónde nació y qué materiales se utilizaron.
         </p>
-
-        ${
-          paginaPublicada()
-          ? `<p class="mensaje">
-               Tu página está publicada. Puedes probar el QR
-               desde otro celular.
-             </p>`
-          : `<p class="aviso-local">
-               Estás trabajando desde tu computadora.
-               Para que otros celulares puedan abrir este QR,
-               publica primero la página en GitHub Pages.
-             </p>`
-        }
+        <p class="ayuda">Este mapa muestra el lugar guardado para la artesanía.</p>
+        <div id="mapaProductoQR" class="mapa-producto-qr" role="application" aria-label="Ubicación de la artesanía"></div>
       </div>
 
       <div class="qr">
@@ -400,6 +382,8 @@ function verProducto(id) {
     "aria-hidden",
     "false"
   );
+
+  mostrarMapaProductoQR(producto);
 
   const contenedor = $("codigoQR");
   if (!contenedor) return;
@@ -534,6 +518,33 @@ function crearMapa(contenedor, centro, zoom) {
   return nuevoMapa;
 }
 
+function mostrarMapaProductoQR(producto) {
+  const contenedor = $("mapaProductoQR");
+  if (!contenedor) return;
+
+  if (mapaProductoQR) {
+    mapaProductoQR.remove();
+    mapaProductoQR = null;
+  }
+
+  const lat = Number(producto.latitud);
+  const lng = Number(producto.longitud);
+  if (typeof L === "undefined") {
+    contenedor.textContent = "No se pudo cargar el mapa.";
+    return;
+  }
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) {
+    contenedor.textContent = "Este producto aún no tiene una ubicación registrada.";
+    return;
+  }
+
+  mapaProductoQR = crearMapa(contenedor, [lat, lng], 14);
+  L.marker([lat, lng])
+    .addTo(mapaProductoQR)
+    .bindPopup(`${seguro(producto.ubicacion)}`)
+    .openPopup();
+}
+
 function iniciarMapa() {
   const contenedor = $("map");
   if (!contenedor) return;
@@ -624,7 +635,7 @@ function limpiarUbicacionProducto() {
     enlaceGoogleMaps.tabIndex = -1;
   }
   if (mapaSeleccionProducto) {
-    mapaSeleccionProducto.setView([-9.19, -75.015], 5);
+    mapaSeleccionProducto.setView([-13.5167, -71.9789], 12);
   }
 }
 
@@ -639,7 +650,7 @@ function iniciarSelectorUbicacion() {
     return;
   }
 
-  mapaSeleccionProducto = crearMapa(contenedor, [-9.19, -75.015], 5);
+  mapaSeleccionProducto = crearMapa(contenedor, [-13.5167, -71.9789], 12);
   mapaSeleccionProducto.on("click", event => {
     seleccionarUbicacionProducto(event.latlng);
   });
