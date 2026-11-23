@@ -1,15 +1,8 @@
-/* ==========================================
-   DEL CAMPO
-   Funciones de productos, productores,
-   WhatsApp, mapa y códigos QR.
-========================================== */
-
 const CLAVE_PRODUCTOS = "del_campo_productos";
 const CLAVE_USUARIOS = "del_campo_usuarios";
 
 const $ = id => document.getElementById(id);
 
-// PRODUCTOS DE DEMOSTRACIÓN
 const productosIniciales = [
   {
     id: "producto-1",
@@ -55,7 +48,6 @@ const productosIniciales = [
   }
 ];
 
-// CARGAR INFORMACIÓN GUARDADA
 function cargarProductos() {
   try {
     const datos = JSON.parse(
@@ -78,7 +70,6 @@ let mapaSeleccionProducto = null;
 let marcadorSeleccionProducto = null;
 let productoActual = null;
 
-// GUARDAR PRODUCTOS
 function guardarProductos() {
   try {
     localStorage.setItem(
@@ -92,7 +83,6 @@ function guardarProductos() {
   }
 }
 
-// PROTEGER LOS TEXTOS MOSTRADOS EN HTML
 function seguro(texto) {
   return String(texto ?? "").replace(/[&<>"']/g, letra => ({
     "&": "&amp;",
@@ -103,12 +93,10 @@ function seguro(texto) {
   })[letra]);
 }
 
-// NORMALIZAR WHATSAPP
 function limpiarTelefono(numero) {
   return String(numero || "").replace(/\D/g, "");
 }
 
-// CONTACTAR AL PRODUCTOR
 function crearWhatsApp(telefono, producto) {
   const numero = limpiarTelefono(telefono);
 
@@ -119,11 +107,6 @@ function crearWhatsApp(telefono, producto) {
   return `https://wa.me/${numero}?text=${mensaje}`;
 }
 
-/* ==========================================
-   SISTEMA DE CÓDIGOS QR
-========================================== */
-
-// Convertir datos del producto a Base64 compatible con URL
 function codificarProducto(producto) {
   const bytes = new TextEncoder().encode(
     JSON.stringify(producto)
@@ -141,7 +124,6 @@ function codificarProducto(producto) {
     .replace(/=+$/g, "");
 }
 
-// Recuperar los datos del producto desde el QR
 function decodificarProducto(codigo) {
   const base64 = codigo
     .replace(/-/g, "+")
@@ -163,7 +145,6 @@ function decodificarProducto(codigo) {
   );
 }
 
-// CREAR EL ENLACE QUE CONTENDRÁ EL QR
 function crearEnlaceQR(producto) {
   const url = new URL("ficha.html", window.location.href);
   url.hash = "p=" + codificarProducto(producto);
@@ -171,17 +152,12 @@ function crearEnlaceQR(producto) {
   return url.href;
 }
 
-// COMPROBAR SI LA PÁGINA ESTÁ PUBLICADA
 function paginaPublicada() {
   return window.location.protocol === "https:" &&
     !["localhost", "127.0.0.1"].includes(
       window.location.hostname
     );
 }
-
-/* ==========================================
-   MOSTRAR INFORMACIÓN DEL PRODUCTO
-========================================== */
 
 function contenidoProducto(producto) {
   const telefono = limpiarTelefono(producto.telefono);
@@ -241,10 +217,6 @@ function contenidoProducto(producto) {
     </div>
   `;
 }
-
-/* ==========================================
-   MOSTRAR CATÁLOGO
-========================================== */
 
 function mostrarProductos() {
 
@@ -365,10 +337,6 @@ function limpiarFiltros() {
   mostrarProductos();
 }
 
-/* ==========================================
-   GENERAR Y MOSTRAR EL QR
-========================================== */
-
 function verProducto(id) {
 
   const producto = productos.find(
@@ -444,7 +412,6 @@ function verProducto(id) {
     return;
   }
 
-  // EL QR CONTIENE EL ENLACE Y LOS DATOS DEL PRODUCTO
   new QRCode(contenedor, {
     text: crearEnlaceQR(producto),
     width: 170,
@@ -452,10 +419,6 @@ function verProducto(id) {
     correctLevel: QRCode.CorrectLevel.M
   });
 }
-
-/* ==========================================
-   DESCARGAR QR COMO IMAGEN
-========================================== */
 
 function descargarQR() {
   if (!productoActual) return;
@@ -491,10 +454,6 @@ function descargarQR() {
   enlace.remove();
 }
 
-/* ==========================================
-   CERRAR VENTANA
-========================================== */
-
 function cerrarModal() {
   const modal = $("modalQR");
   if (!modal) return;
@@ -506,10 +465,6 @@ function cerrarModal() {
     "true"
   );
 }
-
-/* ==========================================
-   LEER INFORMACIÓN DESDE UN QR
-========================================== */
 
 function abrirFichaQR() {
 
@@ -569,10 +524,6 @@ function abrirFichaQR() {
     return true;
   }
 }
-
-/* ==========================================
-   MAPA DE PRODUCTORES
-========================================== */
 
 function crearMapa(contenedor, centro, zoom) {
   const nuevoMapa = L.map(contenedor).setView(centro, zoom);
@@ -723,10 +674,6 @@ function iniciarSelectorUbicacion() {
   }
 }
 
-/* ==========================================
-   REGISTRO DE PRODUCTORES Y COMPRADORES
-========================================== */
-
 function inicializarFormularioUsuario() {
   const formularioUsuario = $("formUsuario");
   if (!formularioUsuario) return;
@@ -766,10 +713,6 @@ function inicializarFormularioUsuario() {
     formularioUsuario.reset();
   });
 }
-
-/* ==========================================
-   PUBLICAR UNA ARTESANÍA
-========================================== */
 
 function inicializarFormularioProducto() {
   const formularioProducto = $("formProducto");
