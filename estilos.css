@@ -1247,12 +1247,12 @@ footer h2 {
 }
 
 .marca-imagen {
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+  width: 64px;
+  height: 64px;
+  flex: 0 0 64px;
   border-radius: 50%;
   object-fit: cover;
-  box-shadow: 0 1px 5px rgba(67, 55, 37, .16);
+  mix-blend-mode: multiply;
 }
 
 .marca-pie {
@@ -1260,6 +1260,10 @@ footer h2 {
   align-items: center;
   justify-content: center;
   gap: 12px;
+}
+
+.marca-pie .marca-imagen {
+  mix-blend-mode: normal;
 }
 
 body.pagina-artesanias {
