@@ -13,7 +13,10 @@
 </head>
 <body>
   <header class="encabezado">
-    <a href="index.html" class="logo">🌿 DEL CAMPO</a>
+    <div class="identidad-encabezado">
+      <a href="chat.html" class="acceso-chat">Chat</a>
+      <a href="index.html" class="logo">🌿 DEL CAMPO</a>
+    </div>
     <nav aria-label="Navegación principal">
       <a href="index.html">Inicio</a>
       <a href="catalogo.html">Artesanías</a>
@@ -42,7 +45,7 @@
         </div>
         <div class="acciones" style="margin-top: 15px;">
           <button id="btnCorreo" type="button" class="boton">Entrar con correo</button>
-          <button id="btnGoogle" type="button" class="boton boton-dorado">Continuar con Google</button>
+          <button id="btnCerrarSesion" type="button" class="boton boton-secundario" hidden>Cerrar sesión</button>
         </div>
         <p id="authStatus" class="mensaje" aria-live="polite"></p>
       </div>
@@ -57,13 +60,19 @@
         <label>¿Cómo te llamas?
           <input id="nombreUsuario" required maxlength="100" autocomplete="name" placeholder="Tu nombre y apellido">
         </label>
+        <label>Correo electrónico
+          <input id="emailRegistro" type="email" required autocomplete="email" placeholder="Tu correo electrónico">
+        </label>
+        <label>Contraseña
+          <input id="contrasenaRegistro" type="password" required minlength="8" autocomplete="new-password" placeholder="Mínimo 8 caracteres">
+        </label>
         <label>¿A qué número te enviamos buenas noticias?
           <input id="telefonoUsuario" type="tel" required autocomplete="tel" placeholder="Incluye el código de tu país">
         </label>
         <label>¿Desde qué comunidad nos escribes?
           <input id="localidadUsuario" required maxlength="120" autocomplete="address-level2" placeholder="Tu comunidad, pueblo o ciudad">
         </label>
-        <button type="submit" class="boton">Ser parte de la comunidad</button>
+        <button type="submit" class="boton">Crear cuenta</button>
       </form>
       <p id="mensajeUsuario" class="mensaje" aria-live="polite"></p>
 
@@ -144,6 +153,8 @@
 
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="configuracion.js"></script>
   <script src="codigo.js"></script>
 </body>
 </html>

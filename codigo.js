@@ -1,5 +1,4 @@
 const CLAVE_PRODUCTOS = "del_campo_productos";
-const CLAVE_USUARIOS = "del_campo_usuarios";
 
 const $ = id => document.getElementById(id);
 
@@ -70,6 +69,14 @@ let mapaSeleccionProducto = null;
 let marcadorSeleccionProducto = null;
 let mapaProductoQR = null;
 let productoActual = null;
+let clienteChat = null;
+let canalChat = null;
+let canalBandejaChat = null;
+let productoChatActivo = null;
+let conversacionChatActiva = null;
+let usuarioChatActual = null;
+let conversacionActualId = null;
+let conversacionesBandeja = new Map();
 
 function guardarProductos() {
   try {
@@ -92,20 +99,6 @@ function seguro(texto) {
     '"': "&quot;",
     "'": "&#39;"
   })[letra]);
-}
-
-function limpiarTelefono(numero) {
-  return String(numero || "").replace(/\D/g, "");
-}
-
-function crearWhatsApp(telefono, producto) {
-  const numero = limpiarTelefono(telefono);
-
-  const mensaje = encodeURIComponent(
-    `¡Hola! Vi tu producto "${producto}" en DEL CAMPO. Me gustaría conocer más sobre él.`
-  );
-
-  return `https://wa.me/${numero}?text=${mensaje}`;
 }
 
 function codificarProducto(producto) {
@@ -153,9 +146,16 @@ function crearEnlaceQR(producto) {
   return url.href;
 }
 
-function contenidoProducto(producto) {
-  const telefono = limpiarTelefono(producto.telefono);
+function abrirChatProducto(id) {
+  const producto = productos.find(item => item.id === id);
+  if (!producto) return;
 
+  const url = new URL("chat.html", window.location.href);
+  url.searchParams.set("p", codificarProducto(producto));
+  window.location.href = url.href;
+}
+
+function contenidoProducto(producto) {
   return `
     <div class="ficha-producto">
 
@@ -193,23 +193,682 @@ function contenidoProducto(producto) {
         ${seguro(producto.precio || "Consultar")}
       </p>
 
-      ${
-        telefono.length >= 8
-        ? `
-          <a
-            class="boton"
-            href="${seguro(crearWhatsApp(telefono, producto.nombre))}"
-            target="_blank"
-            rel="noopener"
-          >
-            💬 Saluda al artesano
-          </a>
-        `
-        : "<p class=\"texto-secundario\">Este artesano aún no ha compartido un número de contacto.</p>"
-      }
+      ${contenidoChatHTML(producto)}
 
     </div>
   `;
+}
+
+function contenidoChatHTML(producto, nombreContacto) {
+  return `
+    <section id="chatProducto" class="chat-producto" aria-labelledby="tituloChat">
+      <h3 id="tituloChat">Conversar con ${seguro(nombreContacto || producto.productor)}</h3>
+      <p class="ayuda">Conversación privada entre las cuentas participantes.</p>
+      <div id="estadoChat" class="estado-chat" role="status" aria-live="polite"></div>
+      <ol id="mensajesChat" class="mensajes-chat" aria-live="polite"></ol>
+      <form id="formularioChat" class="formulario-chat">
+        <label class="sr-only" for="mensajeChat">Mensaje</label>
+        <textarea id="mensajeChat" name="mensaje" rows="2" maxlength="1000" placeholder="Escribe un mensaje..." required></textarea>
+        <button class="boton" type="submit">Enviar</button>
+      </form>
+    </section>
+  `;
+}
+
+function clienteSupabaseChat() {
+  const configuracion = window.DEL_CAMPO_SUPABASE;
+  if (!configuracion || !configuracion.url || !configuracion.anonKey) {
+    return null;
+  }
+
+  if (!window.supabase || typeof window.supabase.createClient !== "function") {
+    throw new Error("No se pudo cargar el servicio de chat.");
+  }
+
+  if (!clienteChat) {
+    clienteChat = window.supabase.createClient(
+      configuracion.url,
+      configuracion.anonKey
+    );
+  }
+
+  return clienteChat;
+}
+
+function mostrarMensajesChat(mensajes) {
+  const lista = $("mensajesChat");
+  if (!lista) return;
+
+  lista.replaceChildren();
+
+  if (!mensajes.length) {
+    const vacio = document.createElement("li");
+    vacio.className = "mensaje-chat-vacio";
+    vacio.textContent = "Aún no hay mensajes. Inicia la conversación.";
+    lista.appendChild(vacio);
+    return;
+  }
+
+  mensajes.forEach(mensaje => {
+    const elemento = document.createElement("li");
+    elemento.className = mensaje.sender_id === usuarioChatActual
+      ? "mensaje-chat mensaje-chat-propio"
+      : "mensaje-chat mensaje-chat-ajeno";
+
+    const encabezado = document.createElement("div");
+    encabezado.className = "mensaje-chat-encabezado";
+
+    const nombre = document.createElement("strong");
+    nombre.textContent = mensaje.sender_nombre;
+
+    const fecha = document.createElement("time");
+    const fechaMensaje = new Date(mensaje.creado_en);
+    fecha.dateTime = fechaMensaje.toISOString();
+    fecha.textContent = fechaMensaje.toLocaleString("es-PE", {
+      dateStyle: "short",
+      timeStyle: "short"
+    });
+
+    const contenido = document.createElement("p");
+    contenido.textContent = mensaje.mensaje;
+
+    encabezado.append(nombre, fecha);
+    elemento.append(encabezado, contenido);
+    lista.appendChild(elemento);
+  });
+}
+
+function mostrarEnlaceAccesoChat(estado, formulario, mensaje, producto) {
+  if (formulario) formulario.hidden = true;
+  estado.replaceChildren(document.createTextNode(mensaje + " "));
+
+  const enlace = document.createElement("a");
+  const destino = new URL("unete.html", window.location.href);
+  let retorno = window.location.href;
+  if (producto) {
+    const urlChat = new URL("chat.html", window.location.href);
+    urlChat.searchParams.set("p", codificarProducto(producto));
+    retorno = urlChat.href;
+  }
+  destino.searchParams.set("return", retorno);
+  enlace.href = destino.href;
+  enlace.textContent = "Inicia sesión o crea una cuenta";
+  estado.appendChild(enlace);
+}
+
+async function inicializarChat(producto, conversacionId) {
+  const formulario = $("formularioChat");
+  const estado = $("estadoChat");
+  const lista = $("mensajesChat");
+  if (!formulario || !estado || !lista) return;
+
+  let cliente;
+  try {
+    cliente = clienteSupabaseChat();
+  } catch (error) {
+    estado.textContent = error.message;
+    formulario.hidden = true;
+    return;
+  }
+
+  if (!cliente) {
+    estado.textContent = "El chat necesita configurar Supabase para funcionar.";
+    formulario.hidden = true;
+    return;
+  }
+
+  const { data: sesion, error: errorSesion } = await cliente.auth.getSession();
+  if (errorSesion) {
+    estado.textContent = "No se pudo verificar tu sesión. " + errorSesion.message;
+    formulario.hidden = true;
+    return;
+  }
+
+  const usuario = sesion.session?.user;
+  if (!usuario) {
+    mostrarEnlaceAccesoChat(
+      estado,
+      formulario,
+      "Para usar el chat necesitas una cuenta.",
+      producto
+    );
+    return;
+  }
+
+  const { data: perfil, error: errorPerfil } = await cliente
+    .from("perfiles_chat")
+    .select("id, nombre, tipo")
+    .eq("id", usuario.id)
+    .maybeSingle();
+
+  if (errorPerfil || !perfil) {
+    estado.textContent = "No se encontró tu perfil. Cierra sesión e inténtalo de nuevo.";
+    console.error("Error al consultar el perfil del chat:", errorPerfil?.message);
+    formulario.hidden = true;
+    return;
+  }
+
+  usuarioChatActual = usuario.id;
+
+  const { data: registroProducto, error: errorProducto } = await cliente
+    .from("productos_chat")
+    .select("producto_id, nombre_producto, productor, productor_id")
+    .eq("producto_id", producto.id)
+    .maybeSingle();
+
+  if (errorProducto) {
+    estado.textContent = "No se pudo consultar el productor. Revisa que ejecutaste el SQL actualizado.";
+    console.error("Error al consultar el producto del chat:", errorProducto.message);
+    formulario.hidden = true;
+    return;
+  }
+
+  if (!registroProducto) {
+    estado.textContent = "Este producto aún no está vinculado a una cuenta de productor. Los productos de muestra deben asignarse en Supabase.";
+    formulario.hidden = true;
+    return;
+  }
+
+  let conversacion = null;
+
+  if (conversacionId) {
+    const resultado = await cliente
+      .from("conversaciones_chat")
+      .select("id, producto_id, cliente_id, productor_id")
+      .eq("id", conversacionId)
+      .maybeSingle();
+
+    if (resultado.error || !resultado.data || resultado.data.producto_id !== producto.id) {
+      estado.textContent = "No tienes acceso a esta conversación.";
+      console.error("Error al validar la conversación:", resultado.error?.message);
+      formulario.hidden = true;
+      return;
+    }
+
+    conversacion = resultado.data;
+  } else if (perfil.tipo === "Productor") {
+    if (registroProducto.productor_id !== usuario.id) {
+      estado.textContent = "Solo el productor asignado puede responder este chat.";
+      formulario.hidden = true;
+      return;
+    }
+
+    const resultado = await cliente
+      .from("conversaciones_chat")
+      .select("id, producto_id, cliente_id, productor_id")
+      .eq("producto_id", producto.id)
+      .eq("productor_id", usuario.id)
+      .order("creado_en", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+
+    if (resultado.error) {
+      estado.textContent = "No se pudo cargar la conversación.";
+      console.error("Error al buscar conversación del productor:", resultado.error.message);
+      formulario.hidden = true;
+      return;
+    }
+
+    conversacion = resultado.data;
+  } else {
+    if (perfil.tipo !== "Comprador" || registroProducto.productor_id === usuario.id) {
+      estado.textContent = "Esta cuenta no puede iniciar una conversación con este producto.";
+      formulario.hidden = true;
+      return;
+    }
+
+    const existente = await cliente
+      .from("conversaciones_chat")
+      .select("id, producto_id, cliente_id, productor_id")
+      .eq("producto_id", producto.id)
+      .eq("cliente_id", usuario.id)
+      .maybeSingle();
+
+    if (existente.error) {
+      estado.textContent = "No se pudo consultar la conversación.";
+      console.error("Error al buscar conversación del comprador:", existente.error.message);
+      formulario.hidden = true;
+      return;
+    }
+
+    conversacion = existente.data;
+
+    if (!conversacion) {
+      const nueva = await cliente
+        .from("conversaciones_chat")
+        .insert({
+          producto_id: producto.id,
+          cliente_id: usuario.id,
+          productor_id: registroProducto.productor_id
+        })
+        .select("id, producto_id, cliente_id, productor_id")
+        .single();
+
+      if (nueva.error && nueva.error.code !== "23505") {
+        estado.textContent = "No se pudo iniciar el chat. " + nueva.error.message;
+        console.error("Error al crear conversación:", nueva.error.message);
+        formulario.hidden = true;
+        return;
+      }
+
+      if (nueva.data) {
+        conversacion = nueva.data;
+      } else {
+        const recuperada = await cliente
+          .from("conversaciones_chat")
+          .select("id, producto_id, cliente_id, productor_id")
+          .eq("producto_id", producto.id)
+          .eq("cliente_id", usuario.id)
+          .single();
+        conversacion = recuperada.data;
+      }
+    }
+  }
+
+  if (!conversacion) {
+    estado.textContent = perfil.tipo === "Productor"
+      ? "Todavía no hay mensajes de clientes para este producto."
+      : "No se pudo abrir la conversación.";
+    formulario.hidden = true;
+    return;
+  }
+
+  productoChatActivo = producto.id;
+  conversacionChatActiva = conversacion.id;
+  conversacionActualId = conversacion.id;
+  producto.nombre = registroProducto.nombre_producto;
+  producto.productor = registroProducto.productor;
+  estado.textContent = "Conectando al chat...";
+  formulario.hidden = false;
+
+  if (canalChat) {
+    const canalAnterior = canalChat;
+    canalChat = null;
+    cliente.removeChannel(canalAnterior).catch(error => {
+      console.error("Error al cerrar el canal de chat anterior:", error.message);
+    });
+  }
+
+  const mensajes = new Map();
+  const actualizarMensajes = () => {
+    mostrarMensajesChat(
+      Array.from(mensajes.values())
+        .sort((a, b) => new Date(a.creado_en) - new Date(b.creado_en))
+        .slice(-100)
+    );
+  };
+
+  canalChat = cliente
+    .channel("chat-" + conversacion.id)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "mensajes_privados",
+        filter: "conversacion_id=eq." + conversacion.id
+      },
+      evento => {
+        if (conversacionChatActiva !== conversacion.id) return;
+        mensajes.set(evento.new.id, evento.new);
+        actualizarMensajes();
+        estado.textContent = "Chat conectado.";
+      }
+    )
+    .subscribe(estadoConexion => {
+      if (conversacionChatActiva !== conversacion.id) return;
+      if (estadoConexion === "SUBSCRIBED") {
+        estado.textContent = "Chat conectado.";
+      } else if (estadoConexion === "CHANNEL_ERROR" || estadoConexion === "TIMED_OUT") {
+        estado.textContent = "No se pudo conectar en tiempo real. Revisa la publicación de Supabase.";
+      }
+    });
+
+  const resultadoMensajes = await cliente
+    .from("mensajes_privados")
+    .select("id, conversacion_id, sender_id, sender_nombre, mensaje, creado_en")
+    .eq("conversacion_id", conversacion.id)
+    .order("creado_en", { ascending: true })
+    .limit(100);
+
+  if (conversacionChatActiva !== conversacion.id) return;
+  if (resultadoMensajes.error) {
+    estado.textContent = "No se pudieron cargar los mensajes. " + resultadoMensajes.error.message;
+    console.error("Error al cargar los mensajes privados:", resultadoMensajes.error.message);
+    return;
+  }
+
+  resultadoMensajes.data.forEach(mensaje => mensajes.set(mensaje.id, mensaje));
+  actualizarMensajes();
+
+  formulario.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (conversacionChatActiva !== conversacion.id) return;
+
+    const campoMensaje = $("mensajeChat");
+    const boton = formulario.querySelector("button[type='submit']");
+    const mensaje = campoMensaje.value.trim();
+    if (!mensaje || !boton) return;
+
+    boton.disabled = true;
+    estado.textContent = "Enviando mensaje...";
+
+    let resultado;
+    try {
+      resultado = await cliente
+        .from("mensajes_privados")
+        .insert({
+          conversacion_id: conversacion.id,
+          sender_id: usuario.id,
+          sender_nombre: perfil.nombre,
+          mensaje
+        })
+        .select("id, conversacion_id, sender_id, sender_nombre, mensaje, creado_en")
+        .single();
+    } catch (error) {
+      boton.disabled = false;
+      estado.textContent = "No se pudo enviar el mensaje. Revisa tu conexión e inténtalo de nuevo.";
+      console.error("Error de conexión al enviar un mensaje privado:", error.message);
+      return;
+    }
+
+    boton.disabled = false;
+
+    if (conversacionChatActiva !== conversacion.id) return;
+    if (resultado.error) {
+      estado.textContent = "No se pudo enviar el mensaje. " + resultado.error.message;
+      console.error("Error al enviar un mensaje privado:", resultado.error.message);
+      return;
+    }
+
+    mensajes.set(resultado.data.id, resultado.data);
+    actualizarMensajes();
+    campoMensaje.value = "";
+    estado.textContent = "Mensaje enviado.";
+  });
+}
+
+async function cargarConversacionesUsuario(cliente, usuarioId) {
+  const resultadoConversaciones = await cliente
+    .from("conversaciones_chat")
+    .select("id, producto_id, cliente_id, productor_id, creado_en")
+    .order("creado_en", { ascending: false });
+
+  if (resultadoConversaciones.error) return { error: resultadoConversaciones.error };
+
+  const registros = resultadoConversaciones.data;
+  if (!registros.length) return { data: [] };
+
+  const idsConversacion = registros.map(item => item.id);
+  const idsProducto = [...new Set(registros.map(item => item.producto_id))];
+  const idsContacto = [...new Set(registros.map(item =>
+    item.cliente_id === usuarioId ? item.productor_id : item.cliente_id
+  ))];
+
+  const [resultadoProductos, resultadoPerfiles, resultadoMensajes] = await Promise.all([
+    cliente
+      .from("productos_chat")
+      .select("producto_id, nombre_producto, productor")
+      .in("producto_id", idsProducto),
+    cliente
+      .from("perfiles_chat")
+      .select("id, nombre")
+      .in("id", idsContacto),
+    cliente
+      .from("mensajes_privados")
+      .select("conversacion_id, sender_id, mensaje, creado_en")
+      .in("conversacion_id", idsConversacion)
+      .order("creado_en", { ascending: false })
+      .limit(1000)
+  ]);
+
+  const error = resultadoProductos.error || resultadoPerfiles.error || resultadoMensajes.error;
+  if (error) return { error };
+
+  const productosPorId = new Map(resultadoProductos.data.map(item => [item.producto_id, item]));
+  const perfilesPorId = new Map(resultadoPerfiles.data.map(item => [item.id, item]));
+  const ultimoMensajePorConversacion = new Map();
+
+  resultadoMensajes.data.forEach(mensaje => {
+    if (!ultimoMensajePorConversacion.has(mensaje.conversacion_id)) {
+      ultimoMensajePorConversacion.set(mensaje.conversacion_id, mensaje);
+    }
+  });
+
+  const data = registros.map(conversacion => {
+    const producto = productosPorId.get(conversacion.producto_id);
+    const contactoId = conversacion.cliente_id === usuarioId
+      ? conversacion.productor_id
+      : conversacion.cliente_id;
+    const ultimoMensaje = ultimoMensajePorConversacion.get(conversacion.id);
+
+    return {
+      ...conversacion,
+      productor: producto?.productor || "Productor",
+      nombre_producto: producto?.nombre_producto || "Artesanía",
+      contacto_nombre: conversacion.productor_id === usuarioId
+        ? perfilesPorId.get(contactoId)?.nombre || "Comprador"
+        : producto?.productor || "Productor",
+      mensaje: ultimoMensaje
+        ? (ultimoMensaje.sender_id === usuarioId ? "Tú: " : "") + ultimoMensaje.mensaje
+        : "Inicia una conversación",
+      creado_en: ultimoMensaje?.creado_en || conversacion.creado_en
+    };
+  });
+
+  return { data };
+}
+
+function mostrarConversacionesChat(conversaciones) {
+  const lista = $("listaConversaciones");
+  if (!lista) return;
+
+  lista.replaceChildren();
+
+  const ordenadas = Array.from(conversaciones.values())
+    .sort((a, b) => new Date(b.creado_en) - new Date(a.creado_en));
+
+  if (!ordenadas.length) {
+    const vacio = document.createElement("p");
+    vacio.className = "conversaciones-vacias";
+    vacio.textContent = "Aún no tienes conversaciones.";
+    lista.appendChild(vacio);
+    return;
+  }
+
+  ordenadas.forEach(conversacion => {
+    const boton = document.createElement("button");
+    boton.className = "conversacion-item";
+    boton.type = "button";
+    boton.setAttribute(
+      "aria-label",
+      `Abrir conversación con ${conversacion.contacto_nombre} sobre ${conversacion.nombre_producto}`
+    );
+    if (conversacion.id === conversacionActualId) {
+      boton.setAttribute("aria-current", "true");
+    }
+
+    const avatar = document.createElement("span");
+    avatar.className = "artesano-retrato avatar-conversacion";
+    avatar.setAttribute("aria-hidden", "true");
+    avatar.textContent = "🌿";
+
+    const resumen = document.createElement("span");
+    resumen.className = "conversacion-resumen";
+
+    const encabezado = document.createElement("span");
+    encabezado.className = "conversacion-resumen-cabecera";
+
+    const contacto = document.createElement("strong");
+    contacto.className = "conversacion-productor";
+    contacto.textContent = conversacion.contacto_nombre;
+
+    const fecha = document.createElement("time");
+    const fechaMensaje = new Date(conversacion.creado_en);
+    fecha.dateTime = fechaMensaje.toISOString();
+    fecha.textContent = fechaMensaje.toLocaleDateString("es-PE");
+
+    const producto = document.createElement("span");
+    producto.className = "conversacion-producto";
+    producto.textContent = conversacion.nombre_producto;
+
+    const mensaje = document.createElement("span");
+    mensaje.className = "conversacion-ultimo-mensaje";
+    mensaje.textContent = conversacion.mensaje;
+
+    encabezado.append(contacto, fecha);
+    resumen.append(encabezado, producto, mensaje);
+    boton.append(avatar, resumen);
+    boton.addEventListener("click", () => abrirConversacionChat(conversacion));
+    lista.appendChild(boton);
+  });
+}
+
+function abrirConversacionChat(conversacion) {
+  const contenedor = $("conversacionActiva");
+  if (!contenedor) return;
+
+  conversacionActualId = conversacion.id || null;
+  mostrarConversacionesChat(conversacionesBandeja);
+
+  const producto = {
+    id: conversacion.producto_id,
+    nombre: conversacion.nombre_producto,
+    productor: conversacion.productor
+  };
+  const contacto = conversacion.contacto_nombre || conversacion.productor;
+
+  contenedor.innerHTML = `
+    <div class="encabezado-conversacion">
+      <div class="artesano-retrato avatar-conversacion" role="img" aria-label="Perfil de ${seguro(contacto)}">🌿</div>
+      <div>
+        <h2>${seguro(contacto)}</h2>
+        <p>${seguro(producto.nombre)}</p>
+      </div>
+    </div>
+    ${contenidoChatHTML(producto, contacto)}
+  `;
+
+  return inicializarChat(producto, conversacion.id);
+}
+
+async function inicializarBandejaChat() {
+  const estado = $("estadoBandejaChat");
+  const lista = $("listaConversaciones");
+  if (!estado || !lista) return;
+
+  conversacionesBandeja = new Map();
+  const codigoProducto = new URLSearchParams(window.location.search).get("p");
+  if (codigoProducto) {
+    try {
+      const producto = decodificarProducto(codigoProducto);
+      if (!producto || !producto.id || !producto.nombre || !producto.productor) {
+        throw new Error("Los datos del productor no son válidos.");
+      }
+
+      await abrirConversacionChat({
+        producto_id: producto.id,
+        nombre_producto: producto.nombre,
+        productor: producto.productor
+      });
+    } catch (error) {
+      estado.textContent = "No se pudo abrir el chat de este productor.";
+      console.error("Error al abrir el chat desde el catálogo:", error.message);
+      return;
+    }
+  }
+
+  let cliente;
+  try {
+    cliente = clienteSupabaseChat();
+  } catch (error) {
+    estado.textContent = error.message;
+    return;
+  }
+
+  if (!cliente) {
+    estado.textContent = "El chat necesita configurar Supabase.";
+    return;
+  }
+
+  const { data: sesion, error: errorSesion } = await cliente.auth.getSession();
+  if (errorSesion) {
+    estado.textContent = "No se pudo verificar tu sesión. " + errorSesion.message;
+    return;
+  }
+
+  const usuario = sesion.session?.user;
+  if (!usuario) {
+    mostrarEnlaceAccesoChat(estado, null, "Inicia sesión para ver tus conversaciones.");
+    return;
+  }
+
+  const { data: perfil, error: errorPerfil } = await cliente
+    .from("perfiles_chat")
+    .select("id, nombre, tipo")
+    .eq("id", usuario.id)
+    .maybeSingle();
+
+  if (errorPerfil || !perfil) {
+    estado.textContent = "No se encontró tu perfil. Revisa que el esquema de Supabase esté instalado.";
+    console.error("Error al cargar el perfil de la bandeja:", errorPerfil?.message);
+    return;
+  }
+
+  usuarioChatActual = usuario.id;
+  const actualizarBandeja = async () => {
+    const resultado = await cargarConversacionesUsuario(cliente, usuario.id);
+    if (resultado.error) {
+      estado.textContent = "No se pudieron cargar las conversaciones. " + resultado.error.message;
+      console.error("Error al cargar la bandeja privada:", resultado.error.message);
+      return;
+    }
+
+    conversacionesBandeja = new Map(resultado.data.map(item => [item.id, item]));
+    mostrarConversacionesChat(conversacionesBandeja);
+    estado.textContent = "";
+  };
+
+  estado.textContent = "Cargando conversaciones...";
+  await actualizarBandeja();
+
+  canalBandejaChat = cliente
+    .channel("bandeja-" + usuario.id)
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "conversaciones_chat"
+      },
+      () => actualizarBandeja()
+    )
+    .on(
+      "postgres_changes",
+      {
+        event: "INSERT",
+        schema: "public",
+        table: "mensajes_privados"
+      },
+      evento => {
+        const resumen = conversacionesBandeja.get(evento.new.conversacion_id);
+        if (!resumen) {
+          actualizarBandeja();
+          return;
+        }
+
+        resumen.mensaje =
+          (evento.new.sender_id === usuario.id ? "Tú: " : "") + evento.new.mensaje;
+        resumen.creado_en = evento.new.creado_en;
+        conversacionesBandeja.set(resumen.id, resumen);
+        mostrarConversacionesChat(conversacionesBandeja);
+      }
+    )
+    .subscribe(estadoConexion => {
+      if (estadoConexion === "CHANNEL_ERROR" || estadoConexion === "TIMED_OUT") {
+        estado.textContent = "No se pudo actualizar la bandeja en tiempo real.";
+      }
+    });
 }
 
 function mostrarProductos() {
@@ -295,20 +954,13 @@ function mostrarProductos() {
               Conocer su historia
             </button>
 
-            ${
-              limpiarTelefono(producto.telefono).length >= 8
-              ? `
-                <a
-                  class="boton boton-secundario"
-                  href="${seguro(crearWhatsApp(producto.telefono, producto.nombre))}"
-                  target="_blank"
-                  rel="noopener"
-                >
-                  💬 Saluda al artesano
-                </a>
-              `
-              : ""
-            }
+            <button
+              class="boton boton-secundario"
+              onclick="abrirChatProducto('${seguro(producto.id)}')"
+              type="button"
+            >
+              💬 Contactar al productor
+            </button>
 
           </div>
         </div>
@@ -375,6 +1027,8 @@ function verProducto(id) {
 
     </div>
   `;
+
+  inicializarChat(producto);
 
   $("modalQR").classList.add("visible");
 
@@ -488,6 +1142,8 @@ function abrirFichaQR() {
       </p>
 
     `;
+
+    inicializarChat(producto);
 
     document.title =
       producto.nombre + " | DEL CAMPO";
@@ -685,43 +1341,153 @@ function iniciarSelectorUbicacion() {
   }
 }
 
+function limpiarTelefono(numero) {
+  return String(numero || "").replace(/\D/g, "");
+}
+
+function redirigirTrasAcceso() {
+  const retorno = new URLSearchParams(window.location.search).get("return");
+  if (!retorno) return;
+
+  const destino = new URL(retorno, window.location.href);
+  if (destino.origin === window.location.origin) {
+    window.location.replace(destino.href);
+  }
+}
+
+function inicializarAutenticacion() {
+  const botonAcceso = $("btnCorreo");
+  const estado = $("authStatus");
+  if (!botonAcceso || !estado) return;
+
+  const botonCerrarSesion = $("btnCerrarSesion");
+  let cliente;
+  try {
+    cliente = clienteSupabaseChat();
+  } catch (error) {
+    estado.textContent = error.message;
+    return;
+  }
+
+  if (!cliente) {
+    estado.textContent = "Configura Supabase para crear cuentas e iniciar sesión.";
+    return;
+  }
+
+  cliente.auth.getSession().then(async ({ data, error }) => {
+    if (error) {
+      estado.textContent = "No se pudo comprobar la sesión. " + error.message;
+      return;
+    }
+
+    if (!data.session) return;
+
+    const { data: perfil } = await cliente
+      .from("perfiles_chat")
+      .select("nombre, tipo")
+      .eq("id", data.session.user.id)
+      .maybeSingle();
+
+    estado.textContent = perfil
+      ? `Sesión iniciada como ${perfil.nombre} (${perfil.tipo}).`
+      : "Sesión iniciada.";
+    if (botonCerrarSesion) botonCerrarSesion.hidden = false;
+  });
+
+  botonAcceso.addEventListener("click", async () => {
+    estado.textContent = "Iniciando sesión...";
+    const { data, error } = await cliente.auth.signInWithPassword({
+      email: $("emailLogin").value.trim(),
+      password: $("passLogin").value
+    });
+
+    if (error) {
+      estado.textContent = "No se pudo iniciar sesión. " + error.message;
+      console.error("Error al iniciar sesión:", error.message);
+      return;
+    }
+
+    estado.textContent = "Sesión iniciada.";
+    redirigirTrasAcceso();
+    if (botonCerrarSesion) botonCerrarSesion.hidden = false;
+  });
+
+  if (botonCerrarSesion) {
+    botonCerrarSesion.addEventListener("click", async () => {
+      const { error } = await cliente.auth.signOut();
+      if (error) {
+        estado.textContent = "No se pudo cerrar sesión. " + error.message;
+        console.error("Error al cerrar sesión:", error.message);
+        return;
+      }
+
+      estado.textContent = "Sesión cerrada.";
+      botonCerrarSesion.hidden = true;
+    });
+  }
+}
+
 function inicializarFormularioUsuario() {
   const formularioUsuario = $("formUsuario");
   if (!formularioUsuario) return;
 
-  formularioUsuario.addEventListener("submit", function(event) {
+  formularioUsuario.addEventListener("submit", async event => {
     event.preventDefault();
 
+    const estado = $("mensajeUsuario");
     const usuario = {
       tipo: $("tipoUsuario").value,
       nombre: $("nombreUsuario").value.trim(),
       telefono: limpiarTelefono($("telefonoUsuario").value),
-      localidad: $("localidadUsuario").value.trim()
+      localidad: $("localidadUsuario").value.trim(),
+      correo: $("emailRegistro").value.trim(),
+      contrasena: $("contrasenaRegistro").value
     };
 
     if (usuario.telefono.length < 8) {
-      alert("Ingresa un número de WhatsApp válido.");
+      estado.textContent = "Ingresa un número de teléfono válido.";
       return;
     }
 
-    let usuarios = [];
-
+    let cliente;
     try {
-      usuarios = JSON.parse(localStorage.getItem(CLAVE_USUARIOS)) || [];
-    } catch {
-      usuarios = [];
+      cliente = clienteSupabaseChat();
+    } catch (error) {
+      estado.textContent = error.message;
+      return;
     }
 
-    usuarios.push(usuario);
-    localStorage.setItem(CLAVE_USUARIOS, JSON.stringify(usuarios));
-
-    const mensaje = $("mensajeUsuario");
-    if (mensaje) {
-      mensaje.textContent =
-        `¡Gracias, ${usuario.nombre}! Tu registro se guardó correctamente.`;
+    if (!cliente) {
+      estado.textContent = "Configura Supabase para crear una cuenta.";
+      return;
     }
 
-    formularioUsuario.reset();
+    estado.textContent = "Creando cuenta...";
+    const { data, error } = await cliente.auth.signUp({
+      email: usuario.correo,
+      password: usuario.contrasena,
+      options: {
+        data: {
+          nombre: usuario.nombre,
+          tipo: usuario.tipo,
+          telefono: usuario.telefono,
+          localidad: usuario.localidad
+        }
+      }
+    });
+
+    if (error) {
+      estado.textContent = "No se pudo crear la cuenta. " + error.message;
+      console.error("Error al registrar usuario:", error.message);
+      return;
+    }
+
+    if (data.session) {
+      estado.textContent = `Cuenta creada para ${usuario.nombre}.`;
+      redirigirTrasAcceso();
+    } else {
+      estado.textContent = "Cuenta creada. Confirma tu correo antes de iniciar sesión.";
+    }
   });
 }
 
@@ -729,8 +1495,39 @@ function inicializarFormularioProducto() {
   const formularioProducto = $("formProducto");
   if (!formularioProducto) return;
 
-  formularioProducto.addEventListener("submit", function(event) {
+  formularioProducto.addEventListener("submit", async function(event) {
     event.preventDefault();
+
+    let cliente;
+    try {
+      cliente = clienteSupabaseChat();
+    } catch (error) {
+      alert(error.message);
+      return;
+    }
+
+    if (!cliente) {
+      alert("Configura Supabase antes de publicar productos.");
+      return;
+    }
+
+    const { data: sesion, error: errorSesion } = await cliente.auth.getSession();
+    if (errorSesion || !sesion.session) {
+      alert("Inicia sesión con una cuenta de productor para publicar.");
+      return;
+    }
+
+    const { data: perfil, error: errorPerfil } = await cliente
+      .from("perfiles_chat")
+      .select("id, tipo")
+      .eq("id", sesion.session.user.id)
+      .maybeSingle();
+
+    if (errorPerfil || !perfil || perfil.tipo !== "Productor") {
+      alert("Solo una cuenta de productor puede publicar productos.");
+      if (errorPerfil) console.error("Error al verificar el productor:", errorPerfil.message);
+      return;
+    }
 
     const telefono = limpiarTelefono(
       $("telefonoProductor").value
@@ -794,9 +1591,25 @@ function inicializarFormularioProducto() {
     }
 
     productos.unshift(producto);
-
     if (!guardarProductos()) {
       productos.shift();
+      return;
+    }
+
+    const { error: errorProducto } = await cliente
+      .from("productos_chat")
+      .insert({
+        producto_id: producto.id,
+        nombre_producto: producto.nombre,
+        productor: producto.productor,
+        productor_id: perfil.id
+      });
+
+    if (errorProducto) {
+      productos.shift();
+      guardarProductos();
+      alert("No se pudo vincular el producto a tu cuenta. " + errorProducto.message);
+      console.error("Error al guardar el propietario del producto:", errorProducto.message);
       return;
     }
 
@@ -863,6 +1676,11 @@ function inicializarPagina() {
 
   if ($("contenidoFichaQR")) return;
 
+  if ($("listaConversaciones")) {
+    inicializarBandejaChat();
+    return;
+  }
+
   inicializarModalQR();
   inicializarCatalogo();
 
@@ -875,6 +1693,7 @@ function inicializarPagina() {
   }
 
   inicializarFormularioUsuario();
+  inicializarAutenticacion();
   inicializarFormularioProducto();
 }
 
