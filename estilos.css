@@ -106,7 +106,7 @@ nav a[aria-current="page"]::after {
   color: white;
   background:
     linear-gradient(90deg, #123f2df2, #176b45c9),
-    url("https://images.unsplash.com/photo-1452860606245-08befc0ff44b?auto=format&fit=crop&w=1600&q=85")
+    url("Imagenes/Tejido-andino-tradicional-con-telar-de-cintura-Cusco-tu-Destino-Travel-1024x576.jpg")
     center/cover;
 }
 
@@ -629,7 +629,7 @@ nav a:focus-visible::after {
   padding: 88px 9%;
   background:
     linear-gradient(90deg, rgba(42, 53, 38, .91), rgba(75, 74, 48, .55) 58%, rgba(83, 60, 38, .18)),
-    url("https://images.unsplash.com/photo-1452860606245-08befc0ff44b?auto=format&fit=crop&w=1600&q=85")
+    url("Imagenes/Tejido-andino-tradicional-con-telar-de-cintura-Cusco-tu-Destino-Travel-1024x576.jpg")
     center/cover;
 }
 
@@ -1240,6 +1240,56 @@ footer h2 {
   margin-top: 8px;
 }
 
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.marca-imagen {
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
+  border-radius: 50%;
+  object-fit: cover;
+  box-shadow: 0 1px 5px rgba(67, 55, 37, .16);
+}
+
+.marca-pie {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+}
+
+body.pagina-artesanias {
+  background-image:
+    linear-gradient(rgba(246, 241, 231, .72), rgba(246, 241, 231, .72)),
+    url("Imagenes/images (4).jpg");
+  background-position: center;
+  background-size: cover;
+  background-attachment: fixed;
+}
+
+.pagina-artesanias #productos > .titulo-seccion {
+  padding: 22px 26px;
+  border-radius: 22px;
+  background: rgba(255, 253, 248, .78);
+  backdrop-filter: blur(4px);
+}
+
+.pagina-artesanias .filtros {
+  padding: 12px;
+  border-radius: 18px;
+  background: rgba(255, 253, 248, .76);
+}
+
+.pagina-unete .formulario-seccion {
+  background:
+    linear-gradient(rgba(255, 253, 248, .76), rgba(255, 253, 248, .76)),
+    url("Imagenes/Cusco-Handicraft-1.jpg") center / cover fixed;
+}
+
 @media (max-width: 560px) {
   #mapaSeleccionProducto {
     height: 280px;
@@ -1257,6 +1307,11 @@ footer h2 {
     max-height: 280px;
     border-right: 0;
     border-bottom: 1px solid var(--borde);
+  }
+
+  body.pagina-artesanias,
+  .pagina-unete .formulario-seccion {
+    background-attachment: scroll;
   }
 
   .conversacion-activa {
